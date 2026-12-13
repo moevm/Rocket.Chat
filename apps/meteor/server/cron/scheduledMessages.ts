@@ -1,17 +1,49 @@
 import { cronJobs } from '@rocket.chat/cron';
 import type { IScheduledMessage } from '@rocket.chat/core-typings';
 import type { Logger } from '@rocket.chat/logger';
-import { ScheduledMessages, Rooms, Users } from '@rocket.chat/models';
+import { Messages, ScheduledMessages, Rooms, Users } from '@rocket.chat/models';
+import { Meteor } from 'meteor/meteor';
 
+import { assertNoRestrictedEmojis } from '../lib/validateRestrictedEmojis';
 import { executeSendMessage } from '../meteor-methods/messages/sendMessage';
+import { settings } from '../settings';
 
 const MAX_MESSAGES_PER_TICK = 50;
 const CLEANUP_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+
+export async function prepareScheduledMessageText(userId: string, rid: string, message: string): Promise<string> {
+	const text = message.trim();
+	if (!text) {
+		throw new Meteor.Error('error-invalid-message', 'Message is empty', { method: 'scheduleMessage' });
+	}
+
+	if (text.length > (settings.get<number>('Message_MaxAllowedSize') ?? 0)) {
+		throw new Meteor.Error('error-message-size-exceeded', 'Message size exceeds Message_MaxAllowedSize', {
+			method: 'scheduleMessage',
+		});
+	}
+
+	await assertNoRestrictedEmojis(userId, text, 'scheduleMessage');
+
+	const room = await Rooms.findOneById(rid, { projection: { encrypted: 1 } });
+	if (room?.encrypted && settings.get<boolean>('E2E_Enable') && !settings.get<boolean>('E2E_Allow_Unencrypted_Messages')) {
+		throw new Meteor.Error('error-not-allowed', 'Not allowed to send un-encrypted messages in an encrypted room', {
+			method: 'scheduleMessage',
+		});
+	}
+
+	return text;
+}
 
 export const scheduledMessageJobName = (messageId: IScheduledMessage['_id']): string => `scheduled-message/${messageId}`;
 
 async function sendClaimedScheduledMessage(scheduledMsg: IScheduledMessage, logger: Logger): Promise<void> {
 	try {
+		if (await Messages.findOneById(scheduledMsg._id, { projection: { _id: 1 } })) {
+			await ScheduledMessages.updateStatus(scheduledMsg._id, 'sent', new Date());
+			return;
+		}
+
 		const room = await Rooms.findOneById(scheduledMsg.rid);
 		if (!room) {
 			await ScheduledMessages.updateStatus(scheduledMsg._id, 'failed', undefined, 'Room not found');
@@ -29,17 +61,26 @@ async function sendClaimedScheduledMessage(scheduledMsg: IScheduledMessage, logg
 		await executeSendMessage(
 			scheduledMsg.userId,
 			{
+				_id: scheduledMsg._id,
 				rid: scheduledMsg.rid,
 				msg: scheduledMsg.msg,
 				...(scheduledMsg.tmid && { tmid: scheduledMsg.tmid }),
 				...(scheduledMsg.tshow !== undefined && { tshow: scheduledMsg.tshow }),
+				...(scheduledMsg.isImportant && { isImportant: true }),
 			},
 			{ previewUrls: scheduledMsg.previewUrls },
 		);
+		if (!(await Messages.findOneById(scheduledMsg._id, { projection: { _id: 1 } }))) {
+			throw new Error('Scheduled message was not saved');
+		}
 
 		await ScheduledMessages.updateStatus(scheduledMsg._id, 'sent', new Date());
 		logger.info(`Scheduled message ${scheduledMsg._id} sent successfully`);
 	} catch (error) {
+		if (await Messages.findOneById(scheduledMsg._id, { projection: { _id: 1 } })) {
+			await ScheduledMessages.updateStatus(scheduledMsg._id, 'sent', new Date());
+			return;
+		}
 		logger.error({
 			msg: `Failed to send scheduled message ${scheduledMsg._id}`,
 			err: error,

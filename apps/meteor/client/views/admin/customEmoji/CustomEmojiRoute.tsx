@@ -62,7 +62,7 @@ const CustomEmojiRoute = () => {
 						<Button onClick={handleRestrictEmoji} aria-label={t('Restrict')}>
 							{t('Restrict')}
 						</Button>
-						<Button primary onClick={handleAddEmoji} aria-label={t('New')}>
+						<Button variant='primary' onClick={handleAddEmoji} aria-label={t('New')}>
 							{t('New')}
 						</Button>
 					</ButtonGroup>

@@ -9,7 +9,7 @@ type ScheduledMessagesListModalProps = {
 	onClose: () => void;
 };
 
-const visibleStatuses = new Set(['pending', 'processing', 'failed']);
+const visibleStatuses = ['pending', 'processing', 'failed'] as const;
 
 const ScheduledMessagesListModal = ({ roomId, onClose }: ScheduledMessagesListModalProps) => {
 	const t = useTranslation();
@@ -23,12 +23,10 @@ const ScheduledMessagesListModal = ({ roomId, onClose }: ScheduledMessagesListMo
 	const loadMessages = useCallback(async () => {
 		try {
 			setLoading(true);
-			const result = await getScheduledMessages({
-				roomId,
-				count: 50,
-				offset: 0,
-			});
-			setMessages(result.scheduledMessages.filter((message) => visibleStatuses.has(message.status)));
+			const results = await Promise.all(
+				visibleStatuses.map((status) => getScheduledMessages({ roomId, status, count: 50, offset: 0 })),
+			);
+			setMessages(results.flatMap(({ scheduledMessages }) => scheduledMessages).sort((a, b) => +new Date(a.scheduledAt) - +new Date(b.scheduledAt)));
 		} catch (error) {
 			dispatchToastMessage({ type: 'error', message: error });
 		} finally {
@@ -92,9 +90,9 @@ const ScheduledMessagesListModal = ({ roomId, onClose }: ScheduledMessagesListMo
 							<Box fontScale='p2' withTruncatedText>
 								{message.msg}
 							</Box>
-							{message.status === 'pending' && (
+							{(message.status === 'pending' || message.status === 'failed') && (
 								<Box display='flex' justifyContent='flex-end'>
-									<Button small danger onClick={() => handleCancel(message._id)} title={t('Cancel')}>
+									<Button size='small' variant='danger' onClick={() => handleCancel(message._id)} title={t('Cancel')}>
 										<Icon name='trash' size='x16' />
 									</Button>
 								</Box>

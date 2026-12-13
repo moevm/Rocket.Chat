@@ -13,9 +13,11 @@ type ScheduleMessageButtonProps = {
 	tmid?: string;
 	tshow?: boolean;
 	previewUrls?: string[];
+	isImportantActive: boolean;
+	onImportantToggle: (active: boolean) => void;
 };
 
-const ScheduleMessageButton = ({ disabled, tmid, tshow, previewUrls }: ScheduleMessageButtonProps) => {
+const ScheduleMessageButton = ({ disabled, tmid, tshow, previewUrls, isImportantActive, onImportantToggle }: ScheduleMessageButtonProps) => {
 	const t = useTranslation();
 	const setModal = useSetModal();
 	const room = useRoom();
@@ -24,9 +26,9 @@ const ScheduleMessageButton = ({ disabled, tmid, tshow, previewUrls }: ScheduleM
 	const scheduleMessageMutation = useScheduleMessage();
 
 	const handleClick = useCallback(() => {
-		const message = chat?.composer?.text ?? '';
+		const message = (chat?.composer?.text ?? '').trim();
 
-		if (!message.trim()) {
+		if (!message) {
 			setModal(<ScheduledMessagesListModal roomId={room._id} onClose={() => setModal(null)} />);
 			return;
 		}
@@ -44,18 +46,20 @@ const ScheduleMessageButton = ({ disabled, tmid, tshow, previewUrls }: ScheduleM
 							tmid,
 							tshow,
 							previewUrls,
+							isImportant: isImportantActive,
 						});
 
 						chat?.composer?.clear();
+						onImportantToggle(false);
 						dispatchToastMessage({ type: 'success', message: t('Message_scheduled_successfully') });
 						setModal(null);
 					} catch (error) {
-						dispatchToastMessage({ type: 'error', message: t('Error_scheduling_message') });
+						dispatchToastMessage({ type: 'error', message: error });
 					}
 				}}
 			/>,
 		);
-	}, [chat, room._id, tmid, tshow, previewUrls, scheduleMessageMutation, setModal, dispatchToastMessage, t]);
+	}, [chat, room._id, tmid, tshow, previewUrls, isImportantActive, onImportantToggle, scheduleMessageMutation, setModal, dispatchToastMessage, t]);
 
 	return (
 		<MessageComposerAction

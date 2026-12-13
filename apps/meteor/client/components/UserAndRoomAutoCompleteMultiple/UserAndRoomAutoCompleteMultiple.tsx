@@ -84,11 +84,12 @@ const UserAndRoomAutoCompleteMultiple = ({
 			() => [
 				{
 					open: { $ne: false },
+					rid: { $nin: selectedIds },
 					$or: filterConditions,
 				},
 				// We are using a higher limit here to take advantage of the amount that
 				// will be filtered below into a smaller set respecting the limit prop.
-				{ limit: 100 + selectedIds.length },
+				{ limit: 100 },
 			],
 			[filterConditions, selectedIds],
 		),
@@ -96,8 +97,6 @@ const UserAndRoomAutoCompleteMultiple = ({
 
 	const options = useMemo<AutoCompleteOption>(() => {
 		const searchOptions = rooms.reduce<AutoCompleteOption>((acc, room) => {
-			if (selectedIds.includes(room.rid)) return acc;
-
 			if (acc.length === limit) return acc;
 
 			if (excludeTypes?.includes(room.t)) return acc;
@@ -117,9 +116,20 @@ const UserAndRoomAutoCompleteMultiple = ({
 	}, [allowReadOnly, excludeTypes, limit, rooms, selectedIds, selectedRooms, user]);
 
 	const multiSelectRooms = useMemo(() => {
-		const roomsById = new Map([...rooms, ...allSelectedRooms].map((room) => [room.rid, room] as const));
+		const selectableRooms = rooms.filter((room) => {
+			if (excludeTypes?.includes(room.t)) return false;
+
+			if (isDirectMessageRoom(room) && (room.blocked || room.blocker)) {
+				return false;
+			}
+
+			if (!allowReadOnly && roomCoordinator.readOnly(Rooms.state.get(room.rid), user)) return false;
+
+			return true;
+		});
+		const roomsById = new Map([...selectableRooms.slice(0, limit), ...allSelectedRooms].map((room) => [room.rid, room] as const));
 		return [...roomsById.values()];
-	}, [allSelectedRooms, rooms]);
+	}, [allowReadOnly, allSelectedRooms, excludeTypes, limit, rooms, user]);
 
 	const multiSelectOptions = useMemo<SelectOption[]>(() => {
 		return multiSelectRooms.map((room): SelectOption => [room.rid, toOption(room).label.searchLabel]);

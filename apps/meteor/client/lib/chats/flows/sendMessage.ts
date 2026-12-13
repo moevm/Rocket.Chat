@@ -144,7 +144,7 @@ export const sendMessage = async (
 			originalMessage: mid ? await chat.data.findMessageByID(mid) : null,
 		});
 
-		if (isImportant) {
+		if (isImportant && !mid) {
 			message.isImportant = true;
 		}
 

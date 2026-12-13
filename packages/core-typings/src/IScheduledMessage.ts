@@ -17,6 +17,7 @@ export interface IScheduledMessage extends IRocketChatRecord {
 	failureReason?: string;
 	previewUrls?: string[];
 	tshow?: boolean;
+	isImportant?: boolean;
 	attachments?: IMessage['attachments'];
 	file?: IMessage['file'];
 	files?: IMessage['files'];

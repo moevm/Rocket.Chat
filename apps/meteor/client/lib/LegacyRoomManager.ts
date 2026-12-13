@@ -179,7 +179,7 @@ const openRoom = (typeName: string, record: OpenedRoom) => {
 					const isNew = !Messages.state.find((record) => record._id === msg._id && record.temp !== true);
 
 					// Measure and log message receive delay for messages
-					if (msg.ts) {
+					if (isNew && msg.ts) {
 						const receiveDelay = Date.now() - new Date(msg.ts).getTime();
 
 						// Log warning if delay is significant (>2 seconds)

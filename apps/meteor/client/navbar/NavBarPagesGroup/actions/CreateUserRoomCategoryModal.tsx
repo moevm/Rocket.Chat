@@ -1,5 +1,4 @@
 import {
-	Box,
 	Button,
 	Field,
 	FieldError,
@@ -16,7 +15,6 @@ import {
 	TextInput,
 } from '@rocket.chat/fuselage';
 import { useToastMessageDispatch, useTranslation } from '@rocket.chat/ui-contexts';
-import type { FormEvent } from 'react';
 import { useId, useState } from 'react';
 
 import { isReservedSidebarGroupName } from '../../../../lib/sidebarBuiltinGroups';
@@ -37,8 +35,7 @@ const CreateUserRoomCategoryModal = ({ onClose }: CreateUserRoomCategoryModalPro
 	const [error, setError] = useState<string | undefined>();
 	const [submitting, setSubmitting] = useState(false);
 
-	const handleSubmit = async (e: FormEvent) => {
-		e.preventDefault();
+	const handleSubmit = async () => {
 		const trimmed = name.trim();
 		if (!trimmed) {
 			setError(t('User_room_category_name_required'));
@@ -62,7 +59,7 @@ const CreateUserRoomCategoryModal = ({ onClose }: CreateUserRoomCategoryModalPro
 	};
 
 	return (
-		<Modal aria-labelledby={titleId} wrapperFunction={(props) => <Box is='form' onSubmit={handleSubmit} {...props} />}>
+		<Modal aria-labelledby={titleId} onSubmit={() => void handleSubmit()}>
 			<ModalHeader>
 				<ModalTitle id={titleId}>{t('Create_user_room_category')}</ModalTitle>
 				<ModalClose tabIndex={-1} onClick={onClose} />
@@ -90,10 +87,10 @@ const CreateUserRoomCategoryModal = ({ onClose }: CreateUserRoomCategoryModalPro
 			</ModalContent>
 			<ModalFooter>
 				<ModalFooterControllers>
-					<Button secondary onClick={onClose}>
+					<Button variant='secondary' onClick={onClose}>
 						{t('Cancel')}
 					</Button>
-					<Button primary loading={submitting} type='submit'>
+					<Button variant='primary' loading={submitting} type='submit'>
 						{t('Create')}
 					</Button>
 				</ModalFooterControllers>

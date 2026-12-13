@@ -181,7 +181,14 @@ const MessageBoxBase = ({
 							<>
 								{isEditing && <MessageComposerButton onClick={closeEditing}>{t('Cancel')}</MessageComposerButton>}
 								{!isEditing && (
-									<ScheduleMessageButton disabled={!canSend} tmid={tmid} tshow={tshow} previewUrls={previewUrls} />
+								<ScheduleMessageButton
+									disabled={!canSend}
+									tmid={tmid}
+									tshow={tshow}
+									previewUrls={previewUrls}
+									isImportantActive={isImportantActive}
+									onImportantToggle={onImportantToggle}
+								/>
 								)}
 								<MessageComposerAction
 									aria-label={t('Send')}

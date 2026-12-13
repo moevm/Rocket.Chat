@@ -24,6 +24,12 @@ export interface ISubscriptionsModel extends IBaseModel<ISubscription> {
 
 	countReadersByRoomIdAndMessageTs(rid: string, messageTs: Date, excludeUserId?: string): Promise<number>;
 
+	countReadersByRoomIdAndMessages(
+		rid: string,
+		messages: Array<Pick<IMessage, '_id' | 'ts'>>,
+		excludeUserId?: string,
+	): Promise<Array<{ messageId: IMessage['_id']; readCount: number }>>;
+
 	findReaderUsersByRoomIdAndMessageTs(
 		rid: string,
 		messageTs: Date,

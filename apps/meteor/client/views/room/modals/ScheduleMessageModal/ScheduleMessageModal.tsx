@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Box, Field, FieldGroup, FieldLabel, FieldRow } from '@rocket.chat/fuselage';
 import { GenericModal } from '@rocket.chat/ui-client';
 import { useTranslation } from '@rocket.chat/ui-contexts';
@@ -15,15 +15,24 @@ type ScheduleMessageModalProps = {
 const ScheduleMessageModal = ({ onClose, onSchedule, message }: ScheduleMessageModalProps) => {
 	const t = useTranslation();
 	const [customDate, setCustomDate] = useState<Date>(addHours(new Date(), 1));
+	const [submitting, setSubmitting] = useState(false);
+	const submittingRef = useRef(false);
 
 	const isDateInvalid = customDate <= new Date();
 
-	const handleCustomSchedule = useCallback(() => {
-		if (isDateInvalid) {
+	const handleCustomSchedule = useCallback(async () => {
+		if (customDate <= new Date() || submittingRef.current) {
 			return;
 		}
-		void onSchedule(customDate);
-	}, [customDate, onSchedule, isDateInvalid]);
+		submittingRef.current = true;
+		setSubmitting(true);
+		try {
+			await onSchedule(customDate);
+		} finally {
+			submittingRef.current = false;
+			setSubmitting(false);
+		}
+	}, [customDate, onSchedule]);
 
 	return (
 		<GenericModal
@@ -34,7 +43,8 @@ const ScheduleMessageModal = ({ onClose, onSchedule, message }: ScheduleMessageM
 			onCancel={onClose}
 			onConfirm={handleCustomSchedule}
 			confirmText={t('Schedule')}
-			confirmDisabled={isDateInvalid}
+			confirmDisabled={isDateInvalid || submitting}
+			confirmLoading={submitting}
 			annotation={t('Schedule_Message_Description')}
 		>
 			<FieldGroup>

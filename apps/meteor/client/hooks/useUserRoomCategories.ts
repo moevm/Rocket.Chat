@@ -24,6 +24,7 @@ export const useUserRoomCategories = () => {
 			}
 		},
 		enabled: !!userId,
+		staleTime: 60_000,
 	});
 
 	const invalidate = async () => {

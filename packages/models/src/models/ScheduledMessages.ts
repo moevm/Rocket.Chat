@@ -157,7 +157,7 @@ export class ScheduledMessagesRaw extends BaseRaw<IScheduledMessage> implements 
 	async cancelMessage(messageId: IScheduledMessage['_id'], userId?: IUser['_id']): Promise<UpdateResult> {
 		const query: Filter<IScheduledMessage> = {
 			_id: messageId,
-			status: 'pending',
+			status: { $in: ['pending', 'failed'] },
 			...(userId && { userId }),
 		};
 

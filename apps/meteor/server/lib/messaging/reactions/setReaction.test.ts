@@ -26,6 +26,7 @@ const modelsMock = {
 	},
 };
 const canAccessRoomAsyncMock = sinon.stub();
+const assertNoRestrictedEmojisMock = sinon.stub();
 const isTheLastMessageMock = sinon.stub();
 const notifyOnMessageChangeMock = sinon.stub();
 const hasPermissionAsyncMock = sinon.stub();
@@ -38,6 +39,7 @@ const { removeUserReaction, executeSetReaction, setReaction } = p.noCallThru().l
 	'../../i18n': { i18n: i18nMock },
 	'../../authorization': { canAccessRoomAsync: canAccessRoomAsyncMock },
 	'../../authorization/hasPermission': { hasPermissionAsync: hasPermissionAsyncMock },
+	'../../validateRestrictedEmojis': { assertNoRestrictedEmojis: assertNoRestrictedEmojisMock },
 	'../emoji': { emoji: { list: emojiList } },
 	'../../messages/isTheLastMessage': { isTheLastMessage: isTheLastMessageMock },
 	'../../notifyListener': {
@@ -121,6 +123,8 @@ describe('Reactions', () => {
 	describe('executeSetReaction', () => {
 		beforeEach(() => {
 			modelsMock.EmojiCustom.countByNameOrAlias.reset();
+			assertNoRestrictedEmojisMock.reset();
+			assertNoRestrictedEmojisMock.resolves();
 		});
 		it('should throw an error if reaction is not on emoji list', async () => {
 			modelsMock.EmojiCustom.countByNameOrAlias.resolves(0);
@@ -157,10 +161,22 @@ describe('Reactions', () => {
 		it('should fail if user doesnt have acccess to the room', async () => {
 			modelsMock.EmojiCustom.countByNameOrAlias.resolves(1);
 			modelsMock.Users.findOneById.resolves({ username: 'test' });
-			modelsMock.Messages.findOneById.resolves({ reactions: { ':test:': { usernames: ['test'] } } });
+			modelsMock.Messages.findOneById.resolves({ _id: 'test' });
 			modelsMock.Rooms.findOneById.resolves({ t: 'd' });
 			canAccessRoomAsyncMock.resolves(false);
 			await expect(executeSetReaction('test', 'test', 'test')).to.be.rejectedWith('not-authorized');
+			expect(assertNoRestrictedEmojisMock.called).to.be.false;
+		});
+		it('should check restricted emojis before adding a reaction', async () => {
+			modelsMock.EmojiCustom.countByNameOrAlias.resolves(1);
+			modelsMock.Users.findOneById.resolves({ _id: 'test', username: 'test' });
+			modelsMock.Messages.findOneById.resolves({ _id: 'test', rid: 'room' });
+			modelsMock.Rooms.findOneById.resolves({ _id: 'room', t: 'c' });
+			canAccessRoomAsyncMock.resolves(true);
+
+			await executeSetReaction('test', 'test', 'test');
+
+			expect(assertNoRestrictedEmojisMock.calledOnceWithExactly('test', ':test:', 'setReaction')).to.be.true;
 		});
 		it('should call setReaction with correct params', async () => {
 			modelsMock.EmojiCustom.countByNameOrAlias.resolves(1);

@@ -1070,6 +1070,7 @@ export type RoomsEndpoints = {
 	'/v1/rooms.history': {
 		GET: (params: RoomsHistoryProps) => {
 			messages: IMessage[];
+			readCounts: Record<IMessage['_id'], number>;
 			cursor: { next: string | null; previous: string | null };
 			firstUnread?: IMessage;
 			unreadNotLoaded?: number;

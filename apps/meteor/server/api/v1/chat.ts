@@ -10,6 +10,7 @@ import {
 	isChatGetMentionedMessagesProps,
 	isChatGetMessageProps,
 	isChatGetMessageReadCountProps,
+	isChatGetMessageReadCountsProps,
 	isChatGetMessageReadersProps,
 	isChatScheduleMessageProps,
 	isChatGetScheduledMessagesProps,
@@ -41,7 +42,7 @@ import type { Filter } from 'mongodb';
 import { escapeRegExp } from '@rocket.chat/tools';
 import { Meteor } from 'meteor/meteor';
 
-import { cancelScheduledMessageJob, scheduleScheduledMessageJob } from '../../cron/scheduledMessages';
+import { cancelScheduledMessageJob, prepareScheduledMessageText, scheduleScheduledMessageJob } from '../../cron/scheduledMessages';
 import { roomAccessAttributes } from '../../lib/authorization';
 import { canAccessRoomAsync, canAccessRoomIdAsync, canAccessRoomIdsAsync } from '../../lib/authorization/canAccessRoom';
 import { canSendMessageAsync } from '../../lib/authorization/canSendMessage';
@@ -1443,6 +1444,57 @@ const chatEndpoints = API.v1
 			return API.v1.success(result);
 		},
 	)
+	.post(
+		'chat.getMessageReadCounts',
+		{
+			authRequired: true,
+			rateLimiterOptions: { numRequestsAllowed: 100, intervalTimeInMS: 60000 },
+			body: isChatGetMessageReadCountsProps,
+			response: {
+				200: ajv.compile<{ readCounts: Record<IMessage['_id'], number> }>({
+					type: 'object',
+					properties: {
+						readCounts: { type: 'object', additionalProperties: { type: 'number' } },
+						success: { type: 'boolean', enum: [true] },
+					},
+					required: ['readCounts', 'success'],
+					additionalProperties: false,
+				}),
+				400: validateBadRequestErrorResponse,
+				401: validateUnauthorizedErrorResponse,
+				403: validateForbiddenErrorResponse,
+				404: validateNotFoundErrorResponse,
+			},
+		},
+		async function action() {
+			const { roomId, messageIds } = this.bodyParams;
+			const room = await Rooms.findOneById(roomId, { projection: { ...roomAccessAttributes } });
+			if (!room) {
+				return API.v1.notFound();
+			}
+			if (!(await canAccessRoomAsync(room, this.user))) {
+				return API.v1.forbidden();
+			}
+
+			const messages = await Messages.findVisibleByIds(messageIds, {
+				projection: { _id: 1, rid: 1, ts: 1, 'u._id': 1 },
+			}).toArray();
+			if (messages.some((message) => message.rid !== roomId || message.u?._id !== this.userId)) {
+				return API.v1.forbidden();
+			}
+
+			const readCounts = Object.fromEntries(messageIds.map((messageId) => [messageId, 0]));
+			const messagesWithTimestamps = room.t === 'd' ? [] : messages.filter((message) => message.ts instanceof Date);
+			if (messagesWithTimestamps.length > 0) {
+				const results = await Subscriptions.countReadersByRoomIdAndMessages(roomId, messagesWithTimestamps, this.userId);
+				for (const { messageId, readCount } of results) {
+					readCounts[messageId] = readCount;
+				}
+			}
+
+			return API.v1.success({ readCounts });
+		},
+	)
 	.get(
 		'chat.getMessageReaders',
 		{
@@ -1649,7 +1701,7 @@ const chatEndpoints = API.v1
 			},
 		},
 		async function action() {
-			const { roomId, message, scheduledAt, tmid, previewUrls, tshow } = this.bodyParams;
+			const { roomId, message, scheduledAt, tmid, previewUrls, tshow, isImportant } = this.bodyParams;
 			const { username, type } = this.user;
 			if (!username) {
 				throw new Meteor.Error('error-invalid-user', 'Invalid user');
@@ -1658,6 +1710,19 @@ const chatEndpoints = API.v1
 				throw new Meteor.Error('error-not-allowed', 'Not allowed');
 			}
 			await canSendMessageAsync(roomId, { uid: this.userId, username, type: type ?? 'user' });
+			if (isImportant && !(await hasPermissionAsync(this.userId, 'mark-message-as-important', roomId))) {
+				throw new Meteor.Error('error-not-allowed', 'Not allowed');
+			}
+			if (tmid) {
+				const threadMessage = await Messages.findOneById(tmid, { projection: { rid: 1 } });
+				if (!threadMessage || threadMessage.rid !== roomId) {
+					throw new Meteor.Error('invalid-params', 'tmid must belong to the scheduled message room');
+				}
+			}
+			if (tshow && !tmid) {
+				throw new Meteor.Error('invalid-params', 'tshow provided but missing tmid');
+			}
+			const text = await prepareScheduledMessageText(this.userId, roomId, message);
 			const scheduledDate = new Date(scheduledAt);
 			if (scheduledDate <= new Date()) {
 				throw new Meteor.Error('error-invalid-date', 'Scheduled time must be in the future');
@@ -1665,13 +1730,14 @@ const chatEndpoints = API.v1
 			const scheduledMessage = await ScheduledMessages.insertOne({
 				rid: roomId,
 				tmid,
-				msg: message,
+				msg: text,
 				userId: this.userId,
 				scheduledBy: this.userId,
 				scheduledAt: scheduledDate,
 				status: 'pending',
 				previewUrls,
 				tshow,
+				isImportant,
 				createdAt: new Date(),
 				updatedAt: new Date(),
 			});
@@ -1759,8 +1825,13 @@ const chatEndpoints = API.v1
 				if (scheduledDate <= new Date()) throw new Meteor.Error('error-invalid-date', 'Scheduled time must be in the future');
 				update.scheduledAt = scheduledDate;
 			}
-			if (message) update.msg = message;
-			await ScheduledMessages.updateOne({ _id: messageId }, { $set: update });
+			if (message) {
+				update.msg = await prepareScheduledMessageText(scheduledMessage.userId, scheduledMessage.rid, message);
+			}
+			const result = await ScheduledMessages.updateOne({ _id: messageId, status: 'pending' }, { $set: update });
+			if (result.matchedCount === 0) {
+				throw new Meteor.Error('error-invalid-status', 'Can only update pending messages');
+			}
 			const updatedMessage = await ScheduledMessages.findOneById(messageId);
 			if (!updatedMessage) return API.v1.failure('Scheduled message not found');
 			if (update.scheduledAt instanceof Date) {

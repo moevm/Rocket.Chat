@@ -1452,6 +1452,7 @@ const roomsHistoryResponseSchema = ajv.compile<RoomHistoryResult>({
 	type: 'object',
 	properties: {
 		messages: { type: 'array', items: { $ref: '#/components/schemas/IMessage' } },
+		readCounts: { type: 'object', additionalProperties: { type: 'number' } },
 		cursor: {
 			type: 'object',
 			properties: {
@@ -1465,7 +1466,7 @@ const roomsHistoryResponseSchema = ajv.compile<RoomHistoryResult>({
 		unreadNotLoaded: { type: 'number' },
 		success: { type: 'boolean', enum: [true] },
 	},
-	required: ['messages', 'cursor', 'success'],
+	required: ['messages', 'readCounts', 'cursor', 'success'],
 	additionalProperties: false,
 });
 

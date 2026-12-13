@@ -52,6 +52,18 @@ const emptyResponseSchema = ajv.compile<Record<string, unknown>>({
 	additionalProperties: true,
 });
 
+const categoryFailure = (error: unknown) => {
+	const message = error instanceof Error ? error.message : '';
+	if (message === 'Category already exists') {
+		return API.v1.failure('User_room_category_already_exists');
+	}
+	if (message === 'Category not found' || message === 'User categories document not found') {
+		return API.v1.failure('User_room_category_not_found');
+	}
+
+	return API.v1.failure('User_room_category_create_failed');
+};
+
 API.v1.get(
 	'user-room-categories',
 	{
@@ -91,7 +103,11 @@ API.v1.post(
 			return API.v1.failure('error-user-room-category-name-reserved');
 		}
 
-		await UserRoomCategories.createCategory(this.userId, categoryName);
+		try {
+			await UserRoomCategories.createCategory(this.userId, categoryName);
+		} catch (error) {
+			return categoryFailure(error);
+		}
 
 		return API.v1.success({});
 	},
@@ -118,7 +134,11 @@ API.v1.post(
 			return API.v1.failure('categoryName and roomId are required');
 		}
 
-		await UserRoomCategories.addRoomToCategory(this.userId, trimmedName, trimmedRoomId);
+		try {
+			await UserRoomCategories.addRoomToCategory(this.userId, trimmedName, trimmedRoomId);
+		} catch (error) {
+			return categoryFailure(error);
+		}
 
 		return API.v1.success({});
 	},
@@ -145,7 +165,11 @@ API.v1.post(
 			return API.v1.failure('categoryName and roomId are required');
 		}
 
-		await UserRoomCategories.removeRoomFromCategory(this.userId, trimmedName, trimmedRoomId);
+		try {
+			await UserRoomCategories.removeRoomFromCategory(this.userId, trimmedName, trimmedRoomId);
+		} catch (error) {
+			return categoryFailure(error);
+		}
 
 		return API.v1.success({});
 	},
@@ -200,7 +224,11 @@ API.v1.post(
 			return API.v1.failure('error-user-room-category-name-reserved');
 		}
 
-		await UserRoomCategories.renameCategory(this.userId, trimmedOldName, trimmedNewName);
+		try {
+			await UserRoomCategories.renameCategory(this.userId, trimmedOldName, trimmedNewName);
+		} catch (error) {
+			return categoryFailure(error);
+		}
 
 		return API.v1.success({});
 	},

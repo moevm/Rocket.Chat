@@ -101,12 +101,14 @@ const ThreadMessageContent = ({ message }: ThreadMessageContentProps) => {
 				<BroadcastMetrics username={messageUser.username} message={normalizedMessage} />
 			)}
 
-			<ReadCountBadge
-				messageId={normalizedMessage._id}
-				roomId={normalizedMessage.rid}
-				senderId={normalizedMessage.u._id}
-				isTemp={message.temp}
-			/>
+			{!normalizedMessage.isImportant && (
+				<ReadCountBadge
+					messageId={normalizedMessage._id}
+					roomId={normalizedMessage.rid}
+					senderId={normalizedMessage.u._id}
+					isTemp={message.temp}
+				/>
+			)}
 
 			{readReceiptEnabled && <ReadReceiptIndicator mid={normalizedMessage._id} unread={normalizedMessage.unread} />}
 		</>

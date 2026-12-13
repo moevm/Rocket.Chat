@@ -5,11 +5,16 @@ import { useTranslation } from 'react-i18next';
 import { useSetCategory } from './useSetCategory';
 import type { MovableRoom } from './useUserSidebarCategories';
 import { FAVORITES_TARGET, useUserSidebarCategories } from './useUserSidebarCategories';
+import { useUserRoomCategories } from '../../../hooks/useUserRoomCategories';
 
 type MoveRoomInput = {
 	room: MovableRoom;
 	target?: string;
 	silent?: boolean;
+	sourceUserCategoryName?: string;
+	targetUserCategoryName?: string;
+	removeUserCategoryName?: string;
+	preserveTargetAssignment?: boolean;
 };
 
 export const useMoveRoomCategory = () => {
@@ -18,39 +23,71 @@ export const useMoveRoomCategory = () => {
 	const dispatchToastMessage = useToastMessageDispatch();
 	const setCategory = useSetCategory();
 	const { customCategories } = useUserSidebarCategories();
+	const { addRoomToCategory, removeRoomFromCategory } = useUserRoomCategories();
 
 	return useMutation({
-		mutationFn: async ({ room, target, silent = false }: MoveRoomInput) => {
+		mutationFn: async ({
+			room,
+			target,
+			silent = false,
+			targetUserCategoryName,
+			removeUserCategoryName,
+			preserveTargetAssignment = false,
+		}: MoveRoomInput) => {
 			const isInTarget = target === FAVORITES_TARGET ? room.isFavorite : room.categoryId === target;
 			const ignoreToast = silent || !room.name;
+			let result: { message: string | null } | null;
 
-			if (!target || isInTarget) {
+			if (removeUserCategoryName) {
+				await removeRoomFromCategory(removeUserCategoryName, room.rid);
+				result = { message: ignoreToast ? null : t('User_room_category_remove_success') };
+			} else if (targetUserCategoryName) {
+				await addRoomToCategory(targetUserCategoryName, room.rid);
+				result = {
+					message: ignoreToast
+						? null
+						: t('__roomName__moved_to__categoryName__', { roomName: room.name, categoryName: targetUserCategoryName }),
+				};
+			} else if (preserveTargetAssignment) {
+				const categoryName = target === FAVORITES_TARGET ? t('Favorites') : customCategories.find((category) => category._id === target)?.name;
+				result = {
+					message: ignoreToast || !categoryName ? null : t('__roomName__moved_to__categoryName__', { roomName: room.name, categoryName }),
+				};
+			} else if (!target || isInTarget) {
 				if (room.isFavorite) {
 					await toggleFavoriteEndpoint({ roomId: room.rid, favorite: false });
 				} else {
 					await setCategory([room.rid], null);
 				}
-				return { message: ignoreToast ? null : t('__roomName__removed_from_category', { roomName: room.name }) };
-			}
-
-			if (target === FAVORITES_TARGET) {
+				result = { message: ignoreToast ? null : t('__roomName__removed_from_category', { roomName: room.name }) };
+			} else if (target === FAVORITES_TARGET) {
 				await toggleFavoriteEndpoint({ roomId: room.rid, favorite: true });
-				return {
+				result = {
 					message: ignoreToast ? null : t('__roomName__moved_to__categoryName__', { roomName: room.name, categoryName: t('Favorites') }),
+				};
+			} else {
+				const category = customCategories.find((category) => category._id === target);
+				if (!category) {
+					return null;
+				}
+
+				await setCategory([room.rid], target);
+				result = {
+					message: ignoreToast ? null : t('__roomName__moved_to__categoryName__', { roomName: room.name, categoryName: category.name }),
 				};
 			}
 
-			const category = customCategories.find((category) => category._id === target);
-			if (!category) {
-				return null;
+			return result;
+		},
+		onSuccess: async (result, { room, sourceUserCategoryName, targetUserCategoryName, removeUserCategoryName }) => {
+			if (!result) {
+				return;
 			}
 
-			await setCategory([room.rid], target);
-			return {
-				message: ignoreToast ? null : t('__roomName__moved_to__categoryName__', { roomName: room.name, categoryName: category.name }),
-			};
-		},
-		onSuccess: (result) => {
+			if (sourceUserCategoryName && !targetUserCategoryName && !removeUserCategoryName) {
+				await removeRoomFromCategory(sourceUserCategoryName, room.rid);
+			}
+
 			if (result?.message) {
 				dispatchToastMessage({ type: 'success', message: result.message });
 			}

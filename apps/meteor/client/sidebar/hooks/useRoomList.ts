@@ -10,6 +10,7 @@ import { useMemo } from 'react';
 import { filterGroupVisibility, getRoomCategory, useCategoryList } from './useCategoryList';
 import { SIDEBAR_BUILTIN_GROUP_KEYS } from '../../../lib/sidebarBuiltinGroups';
 import { useSortQueryOptions } from '../../hooks/useSortQueryOptions';
+import { useOpenedRoom } from '../../lib/RoomManager';
 import { useUserRoomCategories } from '../../hooks/useUserRoomCategories';
 import { useOmnichannelEnabled } from '../../views/omnichannel/hooks/useOmnichannelEnabled';
 import { useQueuedInquiries } from '../../views/omnichannel/hooks/useQueuedInquiries';
@@ -65,6 +66,7 @@ export const useRoomList = ({
 	const options = useSortQueryOptions();
 
 	const rooms = useUserSubscriptions(query, options);
+	const openedRoom = useOpenedRoom();
 
 	const inquiries = useQueuedInquiries();
 
@@ -163,7 +165,7 @@ export const useRoomList = ({
 				const keepUnreadsOnTopForGroup = isEnterprise ? isKeepUnreadsOnTop(key) : false;
 				const keepUnreadsOnTop = category ? Boolean(category.keepUnreadsOnTop) : keepUnreadsOnTopForGroup;
 				const allRooms = [...set];
-				const isVisibleWhileCollapsed = (room: SubscriptionWithRoom) => showUnreads && isUnreadRoom(room);
+				const isVisibleWhileCollapsed = (room: SubscriptionWithRoom) => room.rid === openedRoom || (showUnreads && isUnreadRoom(room));
 				let displayRooms = collapsed ? allRooms.filter(isVisibleWhileCollapsed) : allRooms;
 
 				// "Keep unreads on top": stable-partition so unread rooms come first, each partition keeping the
@@ -213,6 +215,7 @@ export const useRoomList = ({
 			queue,
 			sidebarCustomCategories,
 			userRoomCategories,
+			openedRoom,
 			isShowUnreads,
 			isKeepUnreadsOnTop,
 			filterText,

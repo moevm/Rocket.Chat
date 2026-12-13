@@ -3,11 +3,11 @@ import { AnimatedVisibility, Box, Icon, PositionAnimated, Tooltip } from '@rocke
 import { useEndpoint, useUserId } from '@rocket.chat/ui-contexts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReadCountTooltip } from './ReadCountTooltip';
-import { useRoom } from '../../views/room/contexts/RoomContext';
+import { RoomContext } from '../../views/room/contexts/RoomContext';
 
 type ReadCountBadgeProps = {
 	messageId: IMessage['_id'];
@@ -16,9 +16,113 @@ type ReadCountBadgeProps = {
 	isTemp?: IMessage['temp'];
 };
 
+type GetMessageReadCounts = (params: { roomId: IRoom['_id']; messageIds: IMessage['_id'][] }) => Promise<{ readCounts: Record<IMessage['_id'], number> }>;
+type PendingReadCount = {
+	resolve: (data: { readCount: number; success: true }) => void;
+	reject: (error: unknown) => void;
+};
+type PendingReadCountBatch = {
+	getMessageReadCounts: GetMessageReadCounts;
+	requests: Map<IMessage['_id'], PendingReadCount[]>;
+};
+
+const pendingReadCountBatches = new Map<IRoom['_id'], PendingReadCountBatch>();
+const pendingReadCountRefreshes = new Map<IRoom['_id'], ReturnType<typeof setTimeout>>();
+
+const scheduleReadCountRefresh = (
+	roomId: IRoom['_id'],
+	getMessageReadCounts: GetMessageReadCounts,
+	queryClient: ReturnType<typeof useQueryClient>,
+): void => {
+	if (pendingReadCountRefreshes.has(roomId)) {
+		return;
+	}
+
+	pendingReadCountRefreshes.set(
+		roomId,
+		setTimeout(() => {
+			pendingReadCountRefreshes.delete(roomId);
+
+			const messageIds = queryClient
+				.getQueryCache()
+				.findAll({ queryKey: ['read-count', roomId], type: 'active' })
+				.map(({ queryKey }) => queryKey[2])
+				.filter((messageId): messageId is IMessage['_id'] => typeof messageId === 'string');
+			const chunks: IMessage['_id'][][] = [];
+			for (let index = 0; index < messageIds.length; index += 100) {
+				chunks.push(messageIds.slice(index, index + 100));
+			}
+
+			void Promise.all(
+				chunks.map(async (messageIds) => {
+					const { readCounts } = await getMessageReadCounts({ roomId, messageIds });
+					for (const messageId of messageIds) {
+						queryClient.setQueryData(['read-count', roomId, messageId], {
+							readCount: readCounts[messageId] ?? 0,
+							success: true,
+						});
+					}
+				}),
+			).catch(() => undefined);
+		}, 0),
+	);
+};
+
+const flushReadCountBatch = async (roomId: IRoom['_id']): Promise<void> => {
+	const batch = pendingReadCountBatches.get(roomId);
+	if (!batch) {
+		return;
+	}
+	pendingReadCountBatches.delete(roomId);
+
+	const messageIds = [...batch.requests.keys()];
+	const chunks: IMessage['_id'][][] = [];
+	for (let index = 0; index < messageIds.length; index += 100) {
+		chunks.push(messageIds.slice(index, index + 100));
+	}
+
+	try {
+		const results = await Promise.all(chunks.map((ids) => batch.getMessageReadCounts({ roomId, messageIds: ids })));
+		const readCounts: Record<IMessage['_id'], number> = {};
+		for (const result of results) {
+			Object.assign(readCounts, result.readCounts);
+		}
+
+		for (const [messageId, requests] of batch.requests) {
+			for (const { resolve } of requests) {
+				resolve({ readCount: readCounts[messageId] ?? 0, success: true });
+			}
+		}
+	} catch (error) {
+		for (const requests of batch.requests.values()) {
+			for (const { reject } of requests) {
+				reject(error);
+			}
+		}
+	}
+};
+
+const getReadCountInBatch = (
+	roomId: IRoom['_id'],
+	messageId: IMessage['_id'],
+	getMessageReadCounts: GetMessageReadCounts,
+): Promise<{ readCount: number; success: true }> =>
+	new Promise((resolve, reject) => {
+		let batch = pendingReadCountBatches.get(roomId);
+		if (!batch) {
+			batch = { getMessageReadCounts, requests: new Map() };
+			pendingReadCountBatches.set(roomId, batch);
+			setTimeout(() => void flushReadCountBatch(roomId), 0);
+		}
+
+		const requests = batch.requests.get(messageId) ?? [];
+		requests.push({ resolve, reject });
+		batch.requests.set(messageId, requests);
+	});
+
 export const ReadCountBadge = ({ messageId, roomId, senderId, isTemp }: ReadCountBadgeProps): ReactElement | null => {
 	const uid = useUserId();
-	const room = useRoom();
+	const room = useContext(RoomContext)?.room;
 	const { t } = useTranslation();
 	const queryClient = useQueryClient();
 	const [isTooltipOpen, setIsTooltipOpen] = useState(false);
@@ -40,16 +144,16 @@ export const ReadCountBadge = ({ messageId, roomId, senderId, isTemp }: ReadCoun
 		}, 400);
 	}, [cancelScheduledTooltipClose]);
 
-	const getMessageReadCount = useEndpoint('GET', '/v1/chat.getMessageReadCount');
+	const getMessageReadCounts = useEndpoint('POST', '/v1/chat.getMessageReadCounts');
 	const getMessageReaders = useEndpoint('GET', '/v1/chat.getMessageReaders');
 
 	const queryKey = ['read-count', roomId, messageId] as const;
 	const readersQueryKey = ['message-readers', roomId, messageId] as const;
-	const shouldFetch = Boolean(!isTemp && uid && uid === senderId && room.t !== 'd');
+	const shouldFetch = Boolean(!isTemp && uid && uid === senderId && room && room._id === roomId && room.t !== 'd');
 
 	const { data } = useQuery({
 		queryKey,
-		queryFn: () => getMessageReadCount({ messageId }),
+		queryFn: () => getReadCountInBatch(roomId, messageId, getMessageReadCounts),
 		staleTime: 15_000,
 		enabled: shouldFetch,
 	});
@@ -68,7 +172,7 @@ export const ReadCountBadge = ({ messageId, roomId, senderId, isTemp }: ReadCoun
 				return;
 			}
 
-			void queryClient.invalidateQueries({ queryKey: ['read-count', roomId, messageId] });
+			scheduleReadCountRefresh(roomId, getMessageReadCounts, queryClient);
 			void queryClient.invalidateQueries({ queryKey: ['message-readers', roomId, messageId] });
 		};
 
@@ -76,7 +180,7 @@ export const ReadCountBadge = ({ messageId, roomId, senderId, isTemp }: ReadCoun
 		return () => {
 			window.removeEventListener('read-counts-changed', handler);
 		};
-	}, [messageId, queryClient, roomId]);
+	}, [getMessageReadCounts, messageId, queryClient, roomId]);
 
 	useEffect(
 		() => () => {

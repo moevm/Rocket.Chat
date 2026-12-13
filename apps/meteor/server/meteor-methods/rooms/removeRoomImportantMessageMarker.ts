@@ -25,7 +25,7 @@ export const removeRoomImportantMessageMarker = async (
 	check(rid, String);
 	check(userId, String);
 
-	const room = await Rooms.findOneById(rid, { projection: { t: 1 } });
+	const room = await Rooms.findOneById(rid);
 	if (!room) {
 		throw new Meteor.Error('error-invalid-room', 'Invalid room', {
 			method: 'removeRoomImportantMessageMarker',

@@ -12,6 +12,7 @@ import { Messages, PublicSettings, Subscriptions } from '../stores';
 import { getUserId } from './user';
 import { getConfig } from './utils/getConfig';
 import { mapMessageFromApi } from './utils/mapMessageFromApi';
+import { queryClient } from './queryClient';
 
 const canReadHistory = () => Boolean(getUserId()) || PublicSettings.state.get('Accounts_AllowAnonymousRead')?.value === true;
 
@@ -189,6 +190,10 @@ class RoomHistoryManagerClass extends Emitter {
 			}
 
 			const messages = result.messages.map((msg) => mapMessageFromApi(msg));
+			for (const [messageId, readCount] of Object.entries(result.readCounts ?? {})) {
+				queryClient.setQueryData(['read-count', rid, messageId], { readCount, success: true });
+			}
+
 			this.updateRoom(rid, {
 				unreadNotLoaded: result.unreadNotLoaded ?? 0,
 				firstUnread: result.firstUnread && mapMessageFromApi(result.firstUnread),

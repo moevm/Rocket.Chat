@@ -50,15 +50,51 @@ export class UserRoomCategoriesRaw extends BaseRaw<IUserRoomCategories> implemen
 		const trimmedCategoryName = categoryName.trim();
 		const trimmedRoomId = roomId.trim();
 
-		const result = await this.updateOne(
+		const doc = await this.findByUserId(userId);
+		if (!doc?.categories?.some((category) => category.name === trimmedCategoryName)) {
+			throw new Error('Category not found');
+		}
+
+		const result = await this.col.updateOne(
 			{ userId, 'categories.name': trimmedCategoryName },
-			{
-				$addToSet: { 'categories.$[target].roomIds': trimmedRoomId },
-				$pull: { 'categories.$[other].roomIds': trimmedRoomId },
-			},
-			{
-				arrayFilters: [{ 'target.name': trimmedCategoryName }, { 'other.name': { $ne: trimmedCategoryName } }],
-			},
+			[
+				{
+					$set: {
+						categories: {
+							$map: {
+								input: '$categories',
+								as: 'category',
+								in: {
+									$mergeObjects: [
+										'$$category',
+										{
+											roomIds: {
+												$cond: [
+													{ $eq: ['$$category.name', { $literal: trimmedCategoryName }] },
+													{
+														$cond: [
+															{ $in: [{ $literal: trimmedRoomId }, { $ifNull: ['$$category.roomIds', []] }] },
+															'$$category.roomIds',
+															{ $concatArrays: [{ $ifNull: ['$$category.roomIds', []] }, [{ $literal: trimmedRoomId }]] },
+														],
+													},
+													{
+														$filter: {
+															input: { $ifNull: ['$$category.roomIds', []] },
+															cond: { $ne: ['$$this', { $literal: trimmedRoomId }] },
+														},
+													},
+												],
+											},
+										},
+									],
+								},
+							},
+						},
+					},
+				},
+				{ $set: { _updatedAt: new Date() } },
+			],
 		);
 
 		if (result.matchedCount === 0) {

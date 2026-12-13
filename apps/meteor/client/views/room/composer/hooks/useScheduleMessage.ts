@@ -8,13 +8,14 @@ type ScheduleMessageParams = {
 	tmid?: string;
 	previewUrls?: string[];
 	tshow?: boolean;
+	isImportant?: boolean;
 };
 
 export const useScheduleMessage = () => {
 	const scheduleMessage = useEndpoint('POST', '/v1/chat.scheduleMessage');
 
 	return useMutation({
-		mutationFn: async ({ roomId, message, scheduledAt, tmid, previewUrls, tshow }: ScheduleMessageParams) => {
+		mutationFn: async ({ roomId, message, scheduledAt, tmid, previewUrls, tshow, isImportant }: ScheduleMessageParams) => {
 			const result = await scheduleMessage({
 				roomId,
 				message,
@@ -22,6 +23,7 @@ export const useScheduleMessage = () => {
 				tmid,
 				previewUrls,
 				tshow,
+				isImportant,
 			});
 			return result.scheduledMessage;
 		},

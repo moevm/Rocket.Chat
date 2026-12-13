@@ -597,6 +597,29 @@ const ChatGetMessageReadCountSchema = {
 
 export const isChatGetMessageReadCountProps = ajvQuery.compile<ChatGetMessageReadCount>(ChatGetMessageReadCountSchema);
 
+type ChatGetMessageReadCounts = {
+	roomId: IRoom['_id'];
+	messageIds: IMessage['_id'][];
+};
+
+const ChatGetMessageReadCountsSchema = {
+	type: 'object',
+	properties: {
+		roomId: { type: 'string', minLength: 1 },
+		messageIds: {
+			type: 'array',
+			items: { type: 'string', minLength: 1 },
+			minItems: 1,
+			maxItems: 100,
+			uniqueItems: true,
+		},
+	},
+	required: ['roomId', 'messageIds'],
+	additionalProperties: false,
+};
+
+export const isChatGetMessageReadCountsProps = ajv.compile<ChatGetMessageReadCounts>(ChatGetMessageReadCountsSchema);
+
 type ChatGetMessageReaders = {
 	messageId: IMessage['_id'];
 	limit?: number;
@@ -622,6 +645,7 @@ type ChatScheduleMessage = {
 	tmid?: string;
 	previewUrls?: string[];
 	tshow?: boolean;
+	isImportant?: boolean;
 };
 
 const ChatScheduleMessageSchema = {
@@ -633,6 +657,7 @@ const ChatScheduleMessageSchema = {
 		tmid: { type: 'string', nullable: true },
 		previewUrls: { type: 'array', items: { type: 'string' }, nullable: true },
 		tshow: { type: 'boolean', nullable: true },
+		isImportant: { type: 'boolean', nullable: true },
 	},
 	required: ['roomId', 'message', 'scheduledAt'],
 	additionalProperties: false,
@@ -1218,6 +1243,9 @@ export type ChatEndpoints = {
 	};
 	'/v1/chat.getMessageReadCount': {
 		GET: (params: ChatGetMessageReadCount) => { readCount: number };
+	};
+	'/v1/chat.getMessageReadCounts': {
+		POST: (params: ChatGetMessageReadCounts) => { readCounts: Record<IMessage['_id'], number> };
 	};
 	'/v1/chat.getMessageReaders': {
 		GET: (params: ChatGetMessageReaders) => { readers: Array<Pick<IUser, '_id' | 'name' | 'username'>> };

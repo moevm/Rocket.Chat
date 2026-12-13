@@ -1,4 +1,4 @@
-import type { AtLeast, IRole, IRoom, ISubscription, IUser, RocketChatRecordDeleted, SpotlightUser } from '@rocket.chat/core-typings';
+import type { AtLeast, IMessage, IRole, IRoom, ISubscription, IUser, RocketChatRecordDeleted, SpotlightUser } from '@rocket.chat/core-typings';
 import type { ISubscriptionsModel, DocumentWithProjection, FindOptionsWithProjection } from '@rocket.chat/model-typings';
 import { escapeRegExp } from '@rocket.chat/tools';
 import { compact } from 'lodash';
@@ -78,6 +78,8 @@ export class SubscriptionsRaw extends BaseRaw<ISubscription> implements ISubscri
 			rid,
 			archived: { $ne: true },
 			ls: { $gte: messageTs },
+			// Joining the room later and then opening it must not count as reading older messages.
+			$or: [{ ts: { $lte: messageTs } }, { ts: { $exists: false } }],
 			'u._id': {
 				...(excludeUserId ? { $ne: excludeUserId } : {}),
 				$exists: true,
@@ -113,6 +115,91 @@ export class SubscriptionsRaw extends BaseRaw<ISubscription> implements ISubscri
 			.toArray();
 
 		return result?.count ?? 0;
+	}
+
+	async countReadersByRoomIdAndMessages(
+		rid: string,
+		messages: Array<Pick<IMessage, '_id' | 'ts'>>,
+		excludeUserId?: string,
+	): Promise<Array<{ messageId: IMessage['_id']; readCount: number }>> {
+		if (messages.length === 0) {
+			return [];
+		}
+
+		const firstMessage = messages[0];
+		if (!firstMessage) {
+			return [];
+		}
+
+		const oldestMessageTs = messages.reduce(
+			(oldest, message) => (message.ts.getTime() < oldest.getTime() ? message.ts : oldest),
+			firstMessage.ts,
+		);
+		const newestMessageTs = messages.reduce(
+			(newest, message) => (message.ts.getTime() > newest.getTime() ? message.ts : newest),
+			firstMessage.ts,
+		);
+		const messageDescriptors = messages.map(({ _id, ts }) => ({ _id, ts }));
+
+		const results = await this.col
+			.aggregate<{ _id: IMessage['_id']; readCount: number }>([
+				{
+					$match: {
+						rid,
+						archived: { $ne: true },
+						ls: { $gte: oldestMessageTs },
+						$or: [{ ts: { $lte: newestMessageTs } }, { ts: { $exists: false } }],
+						'u._id': {
+							...(excludeUserId ? { $ne: excludeUserId } : {}),
+							$exists: true,
+						},
+					},
+				},
+				{
+					$lookup: {
+						from: 'users',
+						localField: 'u._id',
+						foreignField: '_id',
+						as: 'user',
+					},
+				},
+				{ $unwind: '$user' },
+				{ $match: { 'user.active': true } },
+				{
+					$project: {
+						messageIds: {
+							$map: {
+								input: {
+									$filter: {
+										input: { $literal: messageDescriptors },
+										as: 'message',
+										cond: {
+											$and: [
+												{ $gte: ['$ls', '$$message.ts'] },
+												{
+													$or: [
+														{ $eq: [{ $type: '$ts' }, 'missing'] },
+														{
+															$and: [{ $eq: [{ $type: '$ts' }, 'date'] }, { $lte: ['$ts', '$$message.ts'] }],
+														},
+													],
+												},
+											],
+										},
+									},
+								},
+								as: 'message',
+								in: '$$message._id',
+							},
+						},
+					},
+				},
+				{ $unwind: '$messageIds' },
+				{ $group: { _id: '$messageIds', readCount: { $sum: 1 } } },
+			])
+			.toArray();
+
+		return results.map(({ _id, readCount }) => ({ messageId: _id, readCount }));
 	}
 
 	async findReaderUsersByRoomIdAndMessageTs(

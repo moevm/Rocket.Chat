@@ -89,8 +89,9 @@ const ImportantMessageReadInfo = ({ message }: ImportantMessageReadInfoProps): R
 
 		const handleClickOutside = (event: MouseEvent) => {
 			const target = event.target as HTMLElement;
+			const control = target.closest('[data-important-message-controls]');
 
-			if (target.closest('[data-important-message-controls]')) {
+			if (control?.getAttribute('data-important-message-id') === message._id) {
 				return;
 			}
 
@@ -98,7 +99,8 @@ const ImportantMessageReadInfo = ({ message }: ImportantMessageReadInfoProps): R
 				return;
 			}
 
-			if (target.closest('[data-important-message-list]')) {
+			const list = target.closest('[data-important-message-list]');
+			if (list?.getAttribute('data-important-message-id') === message._id) {
 				return;
 			}
 
@@ -136,7 +138,7 @@ const ImportantMessageReadInfo = ({ message }: ImportantMessageReadInfoProps): R
 	}, []);
 
 	const { data: hasRoleFromQuery = false } = useQuery({
-		queryKey: ['user-room-role-info', userId, message.rid, 'important-message-marker'],
+		queryKey: ['user-room-role', userId, message.rid, 'important-message-marker'],
 		queryFn: async () => {
 			if (!userId) return false;
 			try {
@@ -146,12 +148,12 @@ const ImportantMessageReadInfo = ({ message }: ImportantMessageReadInfoProps): R
 				return false;
 			}
 		},
-		staleTime: 0,
-		enabled: !!userId,
+		staleTime: 60_000,
+		enabled: !!userId && subscription?.roles === undefined,
 	});
 
 	const hasPermission = usePermission('mark-message-as-important', message.rid);
-	const hasRole = (subscription?.roles?.includes('important-message-marker') ?? false) || hasRoleFromQuery;
+	const hasRole = subscription?.roles ? subscription.roles.includes('important-message-marker') : hasRoleFromQuery;
 	const canMarkMessagesAsImportant = hasPermission || hasRole;
 
 	const { data: readUsers = [], isLoading: isLoadingRead } = useQuery<User[]>({
@@ -220,6 +222,7 @@ const ImportantMessageReadInfo = ({ message }: ImportantMessageReadInfoProps): R
 				title={t('Important_message_read_by')}
 				data-important-message-info-button
 				data-important-message-controls
+				data-important-message-id={message._id}
 				style={{ color: 'var(--rcx-color-font-hint)' }}
 			/>
 
@@ -247,6 +250,7 @@ const ImportantMessageReadInfo = ({ message }: ImportantMessageReadInfoProps): R
 						onWheel={(e): void => e.stopPropagation()}
 						style={{ overscrollBehavior: 'contain' }}
 						data-important-message-list
+						data-important-message-id={message._id}
 					>
 						<Box fontWeight='700' marginBlockEnd={4} fontScale='p2'>
 							{t('Important_message_read_by')} ({readCount})

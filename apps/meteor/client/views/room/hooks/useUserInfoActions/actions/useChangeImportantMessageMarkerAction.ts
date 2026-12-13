@@ -28,6 +28,8 @@ export const useChangeImportantMessageMarkerAction = (
 	const userCanSetImportantMessageMarker = usePermission('set-important-message-marker', rid);
 	const dispatchToastMessage = useToastMessageDispatch();
 	const getUserRoomRole = useMethod('getUserRoomRole');
+	const addRoomImportantMessageMarker = useMethod('addRoomImportantMessageMarker');
+	const removeRoomImportantMessageMarker = useMethod('removeRoomImportantMessageMarker');
 	const t = useTranslation();
 	const queryClient = useQueryClient();
 	const subscribeToNotifyLogged = useStream('notify-logged');
@@ -82,13 +84,7 @@ export const useChangeImportantMessageMarkerAction = (
 		try {
 			const newRoleState = !hasRole;
 
-			await Meteor.callAsync(
-				newRoleState
-					? 'addRoomImportantMessageMarker'
-					: 'removeRoomImportantMessageMarker',
-				rid,
-				uid
-			);
+			await (newRoleState ? addRoomImportantMessageMarker : removeRoomImportantMessageMarker)(rid, uid);
 
 			await refetch();
 			await queryClient.invalidateQueries({
@@ -97,9 +93,7 @@ export const useChangeImportantMessageMarkerAction = (
 
 			dispatchToastMessage({
 				type: 'success',
-				message: newRoleState
-					? `${t('Set_as_important_message_marker')} to @${username} in this room`
-					: `${t('Remove_as_important_message_marker')} from @${username} in this room`,
+				message: t(newRoleState ? 'Important_message_marker_granted' : 'Important_message_marker_removed', { username }),
 			});
 		} catch (error) {
 			dispatchToastMessage({

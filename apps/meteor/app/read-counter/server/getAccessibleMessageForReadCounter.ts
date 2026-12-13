@@ -4,23 +4,23 @@ import { Messages, Rooms } from '@rocket.chat/models';
 
 type AccessibleMessageForReadCounter = {
 	message: Pick<IMessage, '_id' | 'rid' | 'ts'> & { u?: Pick<IUser, '_id'> };
-	room: Pick<IRoom, '_id' | 't'>;
+	room: Pick<IRoom, '_id' | 't' | 'teamId' | 'prid' | 'abacAttributes'>;
 };
 
 export const getAccessibleMessageForReadCounter = async (
 	messageId: IMessage['_id'],
 	userId: IUser['_id'],
 ): Promise<AccessibleMessageForReadCounter | null> => {
-	const message = await Messages.findOneById(messageId, {
+	const message = await Messages.findVisibleByIds([messageId], {
 		projection: { _id: 1, rid: 1, ts: 1, 'u._id': 1 },
-	});
+	}).next();
 
-	if (!message) {
+	if (!message || message.u?._id !== userId) {
 		return null;
 	}
 
 	const room = await Rooms.findOneById(message.rid, {
-		projection: { _id: 1, t: 1 },
+		projection: { _id: 1, t: 1, teamId: 1, prid: 1, abacAttributes: 1 },
 	});
 
 	if (!room || room.t === 'd') {

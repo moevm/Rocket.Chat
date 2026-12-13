@@ -2,6 +2,9 @@ import { Messages, Subscriptions } from '@rocket.chat/models';
 import { check } from 'meteor/check';
 import { Meteor } from 'meteor/meteor';
 
+import { SystemLogger } from '../../lib/logger/system';
+import { notifyOnMessageChange } from '../../lib/notifyListener';
+
 declare module '@rocket.chat/ddp-client' {
 	interface ServerMethods {
 		toggleImportantMessageRead(messageId: string): boolean;
@@ -19,7 +22,7 @@ Meteor.methods({
 			});
 		}
 
-		const message = await Messages.findOneById(messageId);
+		const message = await Messages.findVisibleByIds([messageId]).next();
 		if (!message) {
 			throw new Meteor.Error('error-invalid-message', 'Invalid message', {
 				method: 'toggleImportantMessageRead',
@@ -53,6 +56,10 @@ Meteor.methods({
 				{ $addToSet: { importantReadBy: userId } }
 			);
 		}
+
+		void notifyOnMessageChange({ id: messageId }).catch((error) => {
+			SystemLogger.error({ msg: 'Failed to notify clients about important message read status', err: error });
+		});
 
 		return !isRead;
 	},

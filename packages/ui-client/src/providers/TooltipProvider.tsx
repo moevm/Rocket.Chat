@@ -149,7 +149,16 @@ const TooltipProvider = ({ children, ownerDocument = window.document }: TooltipP
 			}
 
 			if (!anchor) {
-				if (lastAnchor.current) {
+				const rect = hovered?.getBoundingClientRect();
+				const pointerInsideHoveredElement =
+					e.type === 'mousemove' &&
+					rect !== undefined &&
+					e.clientX >= rect.left &&
+					e.clientX <= rect.right &&
+					e.clientY >= rect.top &&
+					e.clientY <= rect.bottom;
+
+				if (lastAnchor.current && !pointerInsideHoveredElement) {
 					scheduleGapClose();
 				} else {
 					contextValue.close();
@@ -171,7 +180,13 @@ const TooltipProvider = ({ children, ownerDocument = window.document }: TooltipP
 			const Handler = () => {
 				const [state, setState] = useState(title);
 				useEffect(() => {
-					const close = (): void => scheduleGapClose();
+					const close = (event: MouseEvent): void => {
+						if (!event.relatedTarget) {
+							contextValue.close();
+							return;
+						}
+						scheduleGapClose();
+					};
 					stashAnchorTitle(anchor, title);
 
 					leaveTarget.addEventListener('mouseleave', close);

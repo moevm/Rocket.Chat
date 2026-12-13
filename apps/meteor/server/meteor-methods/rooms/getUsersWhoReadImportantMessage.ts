@@ -21,7 +21,7 @@ Meteor.methods({
 			});
 		}
 
-		const message = await Messages.findOneById(messageId);
+		const message = await Messages.findVisibleByIds([messageId]).next();
 		if (!message) {
 			throw new Meteor.Error('error-invalid-message', 'Invalid message', {
 				method: 'getUsersWhoReadImportantMessage',

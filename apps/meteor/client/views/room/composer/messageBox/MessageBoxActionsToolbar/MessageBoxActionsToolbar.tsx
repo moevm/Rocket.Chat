@@ -62,7 +62,7 @@ const MessageBoxActionsToolbar = ({
 	const getUserRoomRole = useMethod('getUserRoomRole');
 
 	const { data: hasRoleFromQuery = false } = useQuery({
-		queryKey: ['user-room-role-toolbar', userId, rid, 'important-message-marker'],
+		queryKey: ['user-room-role', userId, rid, 'important-message-marker'],
 		queryFn: async () => {
 			if (!userId) return false;
 			try {
@@ -71,12 +71,12 @@ const MessageBoxActionsToolbar = ({
 				return false;
 			}
 		},
-		staleTime: 0,
-		enabled: !!userId,
+		staleTime: 60_000,
+		enabled: !!userId && subscription?.roles === undefined,
 	});
 
 	const hasPermission = usePermission('mark-message-as-important', rid);
-	const hasRole = (subscription?.roles?.includes('important-message-marker') ?? false) || hasRoleFromQuery;
+	const hasRole = subscription?.roles ? subscription.roles.includes('important-message-marker') : hasRoleFromQuery;
 	const canMarkMessagesAsImportant = hasPermission || hasRole;
 
 	const disableBasicActions = !canSend || isRecording || isEditing;

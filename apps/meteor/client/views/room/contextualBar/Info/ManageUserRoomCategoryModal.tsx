@@ -35,7 +35,7 @@ const ManageUserRoomCategoryModal = ({ room, onClose }: ManageUserRoomCategoryMo
 	const setModal = useSetModal();
 	const roomId = room._id;
 
-	const { data: categories = [], addRoomToCategory, removeRoomFromCategory, refetch } = useUserRoomCategories();
+	const { data: categories = [], addRoomToCategory, removeRoomFromCategory } = useUserRoomCategories();
 
 	const containingCategory = useMemo(() => categories.find((c) => (c.roomIds ?? []).includes(roomId)), [categories, roomId]);
 
@@ -59,12 +59,11 @@ const ManageUserRoomCategoryModal = ({ room, onClose }: ManageUserRoomCategoryMo
 		setModal(
 			<CreateUserRoomCategoryModal
 				onClose={() => {
-					void refetch();
 					setModal(<ManageUserRoomCategoryModal room={room} onClose={onClose} />);
 				}}
 			/>,
 		);
-	}, [onClose, refetch, room, setModal]);
+	}, [onClose, room, setModal]);
 
 	const handleApply = async () => {
 		if (!selectedCategory) {
@@ -125,15 +124,15 @@ const ManageUserRoomCategoryModal = ({ room, onClose }: ManageUserRoomCategoryMo
 								</FieldRow>
 							</Field>
 							<Box display='flex' flexDirection='column' gap={8} mbs={12}>
-								<Button primary loading={submitting} onClick={() => void handleApply()}>
+								<Button variant='primary' loading={submitting} onClick={() => void handleApply()}>
 									{t('Apply')}
 								</Button>
 								{containingCategory && (
-									<Button secondary danger loading={submitting} onClick={() => void handleRemove()}>
+									<Button variant='secondary-danger' loading={submitting} onClick={() => void handleRemove()}>
 										{t('User_room_category_remove_from', { name: containingCategory.name })}
 									</Button>
 								)}
-								<Button secondary onClick={openCreateCategoryModal}>
+								<Button variant='secondary' onClick={openCreateCategoryModal}>
 									{t('Create_user_room_category')}
 								</Button>
 							</Box>

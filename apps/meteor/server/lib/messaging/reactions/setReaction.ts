@@ -9,6 +9,7 @@ import { callbacks } from '../../callbacks';
 import { i18n } from '../../i18n';
 import { isTheLastMessage } from '../../messages/isTheLastMessage';
 import { notifyOnMessageChange } from '../../notifyListener';
+import { assertNoRestrictedEmojis } from '../../validateRestrictedEmojis';
 import { emoji } from '../emoji';
 
 export const removeUserReaction = (message: IMessage, reaction: string, username: string) => {
@@ -124,7 +125,6 @@ export async function executeSetReaction(
 	if (shouldReact === undefined) {
 		shouldReact = !userAlreadyReacted;
 	}
-
 	if (userAlreadyReacted === shouldReact) {
 		return;
 	}
@@ -136,6 +136,9 @@ export async function executeSetReaction(
 
 	if (!(await canAccessRoomAsync(room, user))) {
 		throw new ClientSafeError('not-authorized', 'Not Authorized', { method: 'setReaction' });
+	}
+	if (shouldReact) {
+		await assertNoRestrictedEmojis(userId, reaction, 'setReaction');
 	}
 
 	return setReaction(room, user, message, reaction, userAlreadyReacted);
