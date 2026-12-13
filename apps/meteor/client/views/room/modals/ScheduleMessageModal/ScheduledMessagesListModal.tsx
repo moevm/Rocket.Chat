@@ -20,30 +20,59 @@ const ScheduledMessagesListModal = ({ roomId, onClose }: ScheduledMessagesListMo
 	const [messages, setMessages] = useState<Serialized<IScheduledMessage>[]>([]);
 	const [loading, setLoading] = useState(true);
 
-	const loadMessages = useCallback(async () => {
+	const loadMessages = useCallback(async (showLoading = true, showError = true) => {
 		try {
-			setLoading(true);
+			if (showLoading) {
+				setLoading(true);
+			}
 			const results = await Promise.all(
 				visibleStatuses.map((status) => getScheduledMessages({ roomId, status, count: 50, offset: 0 })),
 			);
 			setMessages(results.flatMap(({ scheduledMessages }) => scheduledMessages).sort((a, b) => +new Date(a.scheduledAt) - +new Date(b.scheduledAt)));
 		} catch (error) {
-			dispatchToastMessage({ type: 'error', message: error });
+			if (showError) {
+				dispatchToastMessage({ type: 'error', message: error });
+			}
 		} finally {
 			setLoading(false);
 		}
 	}, [dispatchToastMessage, getScheduledMessages, roomId]);
 
 	useEffect(() => {
-		void loadMessages();
+		let isMounted = true;
+		let refreshTimeout: ReturnType<typeof setTimeout> | undefined;
+
+		const refreshMessages = async (): Promise<void> => {
+			await loadMessages(false, false);
+			if (isMounted) {
+				refreshTimeout = setTimeout(() => void refreshMessages(), 10_000);
+			}
+		};
+
+		const loadInitialMessages = async (): Promise<void> => {
+			await loadMessages();
+			if (isMounted) {
+				refreshTimeout = setTimeout(() => void refreshMessages(), 10_000);
+			}
+		};
+
+		void loadInitialMessages();
+
+		return () => {
+			isMounted = false;
+			if (refreshTimeout !== undefined) {
+				clearTimeout(refreshTimeout);
+			}
+		};
 	}, [loadMessages]);
 
 	const handleCancel = async (messageId: string) => {
 		try {
 			await cancelScheduledMessage({ messageId });
 			dispatchToastMessage({ type: 'success', message: t('Scheduled_message_cancelled') });
-			await loadMessages();
+			await loadMessages(false, false);
 		} catch (error) {
+			await loadMessages(false, false);
 			dispatchToastMessage({ type: 'error', message: error });
 		}
 	};

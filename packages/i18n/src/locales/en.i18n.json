@@ -2695,6 +2695,7 @@
   "error-email-domain-blacklisted": "The email domain is blacklisted",
   "error-email-inbox-not-found": "Email inbox not found",
   "error-email-send-failed": "Error trying to send email: {{message}}",
+  "error-emoji-restricted": "The emoji :{{emoji}}: is restricted by an administrator.",
   "error-encrypted-private-rooms-enforced": "Workspace policy requires all private rooms to be encrypted.",
   "error-encrypted-private-rooms-enforced-discussion": "Workspace policy requires all private rooms to be encrypted. To create this discussion, make the parent channel public or enable encryption on it.",
   "error-essential-app-disabled": "Error: a Rocket.Chat app that is essential for this is disabled. Please contact your administrator",

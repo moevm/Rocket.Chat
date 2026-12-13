@@ -8,10 +8,11 @@ import { settings } from '..';
 import { updateAuditedByUser } from './auditedSettingUpdates';
 import { getSettingPermissionId } from '../../../lib/authorization';
 import { hasPermissionAsync } from '../../lib/authorization/hasPermission';
-import { notifyOnSettingChangedById } from '../../lib/notifyListener';
+import { notifyOnSettingChanged } from '../../lib/notifyListener';
 import { validateSettingRules } from '../../lib/settingValidationRules';
 import { disableCustomScripts } from '../../lib/shared/disableCustomScripts';
 import { checkSettingValueBounds } from '../checkSettingValueBonds';
+import { setValue } from '../raw';
 
 const checkJSON = (value: string) => {
 	if (value === '') {
@@ -139,9 +140,22 @@ export const saveSettingsBulk = async (
 		return Boolean(valueResult?.modifiedCount) || Boolean(modifiedCount);
 	});
 
-	(await Promise.all(promises)).forEach((changed, index) => {
-		if (changed) {
-			void notifyOnSettingChangedById(params[index]._id);
-		}
-	});
+	const changedSettings = await Promise.all(promises);
+	await Promise.all(
+		changedSettings.map(async (changed, index) => {
+			if (!changed) {
+				return;
+			}
+
+			const settingId = params[index]._id;
+			const setting = await Settings.findOneById(settingId);
+			if (!setting) {
+				return;
+			}
+
+			settings.set(setting);
+			setValue(settingId, setting.value);
+			await notifyOnSettingChanged(setting);
+		}),
+	);
 };

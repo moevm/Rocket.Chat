@@ -53,7 +53,9 @@ export const useMoveRoomCategory = () => {
 				result = {
 					message: ignoreToast || !categoryName ? null : t('__roomName__moved_to__categoryName__', { roomName: room.name, categoryName }),
 				};
-			} else if (!target || isInTarget) {
+			} else if (target && isInTarget) {
+				result = { message: null };
+			} else if (!target) {
 				if (room.isFavorite) {
 					await toggleFavoriteEndpoint({ roomId: room.rid, favorite: false });
 				} else {

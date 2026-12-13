@@ -78,8 +78,6 @@ export class SubscriptionsRaw extends BaseRaw<ISubscription> implements ISubscri
 			rid,
 			archived: { $ne: true },
 			ls: { $gte: messageTs },
-			// Joining the room later and then opening it must not count as reading older messages.
-			$or: [{ ts: { $lte: messageTs } }, { ts: { $exists: false } }],
 			'u._id': {
 				...(excludeUserId ? { $ne: excludeUserId } : {}),
 				$exists: true,
@@ -135,10 +133,6 @@ export class SubscriptionsRaw extends BaseRaw<ISubscription> implements ISubscri
 			(oldest, message) => (message.ts.getTime() < oldest.getTime() ? message.ts : oldest),
 			firstMessage.ts,
 		);
-		const newestMessageTs = messages.reduce(
-			(newest, message) => (message.ts.getTime() > newest.getTime() ? message.ts : newest),
-			firstMessage.ts,
-		);
 		const messageDescriptors = messages.map(({ _id, ts }) => ({ _id, ts }));
 
 		const results = await this.col
@@ -148,7 +142,6 @@ export class SubscriptionsRaw extends BaseRaw<ISubscription> implements ISubscri
 						rid,
 						archived: { $ne: true },
 						ls: { $gte: oldestMessageTs },
-						$or: [{ ts: { $lte: newestMessageTs } }, { ts: { $exists: false } }],
 						'u._id': {
 							...(excludeUserId ? { $ne: excludeUserId } : {}),
 							$exists: true,
@@ -173,19 +166,7 @@ export class SubscriptionsRaw extends BaseRaw<ISubscription> implements ISubscri
 									$filter: {
 										input: { $literal: messageDescriptors },
 										as: 'message',
-										cond: {
-											$and: [
-												{ $gte: ['$ls', '$$message.ts'] },
-												{
-													$or: [
-														{ $eq: [{ $type: '$ts' }, 'missing'] },
-														{
-															$and: [{ $eq: [{ $type: '$ts' }, 'date'] }, { $lte: ['$ts', '$$message.ts'] }],
-														},
-													],
-												},
-											],
-										},
+										cond: { $gte: ['$ls', '$$message.ts'] },
 									},
 								},
 								as: 'message',

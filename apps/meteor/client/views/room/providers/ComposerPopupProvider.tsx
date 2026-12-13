@@ -3,12 +3,13 @@ import { isOmnichannelRoom } from '@rocket.chat/core-typings';
 import { useLocalStorage } from '@rocket.chat/fuselage-hooks';
 import { escapeRegExp, isTruthy } from '@rocket.chat/tools';
 import type { SubscriptionWithRoom } from '@rocket.chat/ui-contexts';
-import { useEndpoint, useSetting, useUserId, useUserPreference } from '@rocket.chat/ui-contexts';
+import { useEndpoint, usePermission, useSetting, useUserId, useUserPreference } from '@rocket.chat/ui-contexts';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isRestrictedEmoji, parseRestrictedEmojis } from '../../../../lib/emoji/restrictedEmojis';
 import { normalizeUsername } from '../../../../lib/utils/normalizeUsername';
 import { hasAtLeastOnePermission } from '../../../lib/authorization';
 import { pipe } from '../../../lib/cachedStores/pipe';
@@ -93,6 +94,13 @@ const ComposerPopupProvider = ({ children, room }: ComposerPopupProviderProps) =
 	const userSpotlight = useEndpoint('GET', '/v1/spotlight');
 	const suggestionsCount = useSetting('Number_of_users_autocomplete_suggestions', 5);
 	const cannedResponseEnabled = useSetting('Canned_Responses_Enable', true);
+	const canManageEmoji = usePermission('manage-emoji');
+	const restrictedEmojisSetting = useSetting<string>('Emoji_Restricted_For_Users', '');
+	const restrictedEmojis = useMemo(() => parseRestrictedEmojis(restrictedEmojisSetting), [restrictedEmojisSetting]);
+	const isEmojiRestricted = useCallback(
+		(emojiName: string) => !canManageEmoji && isRestrictedEmoji(emojiName, restrictedEmojis),
+		[canManageEmoji, restrictedEmojis],
+	);
 	const [recentEmojis] = useLocalStorage<string[]>('emoji.recent', []);
 	const [previewTitle, setPreviewTitle] = useState('');
 	const isOmnichannel = isOmnichannelRoom(room);
@@ -258,7 +266,7 @@ const ComposerPopupProvider = ({ children, room }: ComposerPopupProviderProps) =
 								const data = collection[key];
 								return { _id, data };
 							})
-							.filter(({ _id }) => matchesEmojiSuggestion(_id, key, filterRegex, toneRegexes))
+							.filter(({ _id }) => matchesEmojiSuggestion(_id, key, filterRegex, toneRegexes) && !isEmojiRestricted(_id))
 							.sort(emojiSort(recents))
 							.slice(0, 10);
 					},
@@ -313,7 +321,7 @@ const ComposerPopupProvider = ({ children, room }: ComposerPopupProviderProps) =
 							const data = collection[key];
 							return { _id, data };
 						})
-						.filter(({ _id }) => matchesEmojiSuggestion(_id, key, filterRegex, toneRegexes))
+						.filter(({ _id }) => matchesEmojiSuggestion(_id, key, filterRegex, toneRegexes) && !isEmojiRestricted(_id))
 						.sort(emojiSort(recents))
 						.slice(0, 10);
 				},
@@ -412,6 +420,7 @@ const ComposerPopupProvider = ({ children, room }: ComposerPopupProviderProps) =
 	}, [
 		call,
 		cannedResponseEnabled,
+		isEmojiRestricted,
 		encrypted,
 		i18n,
 		isOmnichannel,
