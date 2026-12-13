@@ -1,4 +1,4 @@
-import type { AtLeast, IRole, IRoom, ISubscription, IUser, RocketChatRecordDeleted, SpotlightUser } from '@rocket.chat/core-typings';
+import type { AtLeast, IMessage, IRole, IRoom, ISubscription, IUser, RocketChatRecordDeleted, SpotlightUser } from '@rocket.chat/core-typings';
 import type { ISubscriptionsModel, DocumentWithProjection, FindOptionsWithProjection } from '@rocket.chat/model-typings';
 import { escapeRegExp } from '@rocket.chat/tools';
 import { compact } from 'lodash';
@@ -71,6 +71,146 @@ export class SubscriptionsRaw extends BaseRaw<ISubscription> implements ISubscri
 			.toArray();
 
 		return result?.total || 0;
+	}
+
+	private readersByRoomIdAndMessageTsMatch(rid: string, messageTs: Date, excludeUserId?: string): Filter<ISubscription> {
+		return {
+			rid,
+			archived: { $ne: true },
+			ls: { $gte: messageTs },
+			'u._id': {
+				...(excludeUserId ? { $ne: excludeUserId } : {}),
+				$exists: true,
+			},
+		};
+	}
+
+	private readersActiveUsersPipeline(rid: string, messageTs: Date, excludeUserId?: string) {
+		return [
+			{
+				$match: this.readersByRoomIdAndMessageTsMatch(rid, messageTs, excludeUserId),
+			},
+			{
+				$lookup: {
+					from: 'users',
+					localField: 'u._id',
+					foreignField: '_id',
+					as: 'user',
+				},
+			},
+			{ $unwind: '$user' },
+			{
+				$match: {
+					'user.active': true,
+				},
+			},
+		];
+	}
+
+	async countReadersByRoomIdAndMessageTs(rid: string, messageTs: Date, excludeUserId?: string): Promise<number> {
+		const [result] = await this.col
+			.aggregate<{ count: number }>([...this.readersActiveUsersPipeline(rid, messageTs, excludeUserId), { $count: 'count' }])
+			.toArray();
+
+		return result?.count ?? 0;
+	}
+
+	async countReadersByRoomIdAndMessages(
+		rid: string,
+		messages: Array<Pick<IMessage, '_id' | 'ts'>>,
+		excludeUserId?: string,
+	): Promise<Array<{ messageId: IMessage['_id']; readCount: number }>> {
+		if (messages.length === 0) {
+			return [];
+		}
+
+		const firstMessage = messages[0];
+		if (!firstMessage) {
+			return [];
+		}
+
+		const oldestMessageTs = messages.reduce(
+			(oldest, message) => (message.ts.getTime() < oldest.getTime() ? message.ts : oldest),
+			firstMessage.ts,
+		);
+		const messageDescriptors = messages.map(({ _id, ts }) => ({ _id, ts }));
+
+		const results = await this.col
+			.aggregate<{ _id: IMessage['_id']; readCount: number }>([
+				{
+					$match: {
+						rid,
+						archived: { $ne: true },
+						ls: { $gte: oldestMessageTs },
+						'u._id': {
+							...(excludeUserId ? { $ne: excludeUserId } : {}),
+							$exists: true,
+						},
+					},
+				},
+				{
+					$lookup: {
+						from: 'users',
+						localField: 'u._id',
+						foreignField: '_id',
+						as: 'user',
+					},
+				},
+				{ $unwind: '$user' },
+				{ $match: { 'user.active': true } },
+				{
+					$project: {
+						messageIds: {
+							$map: {
+								input: {
+									$filter: {
+										input: { $literal: messageDescriptors },
+										as: 'message',
+										cond: { $gte: ['$ls', '$$message.ts'] },
+									},
+								},
+								as: 'message',
+								in: '$$message._id',
+							},
+						},
+					},
+				},
+				{ $unwind: '$messageIds' },
+				{ $group: { _id: '$messageIds', readCount: { $sum: 1 } } },
+			])
+			.toArray();
+
+		return results.map(({ _id, readCount }) => ({ messageId: _id, readCount }));
+	}
+
+	async findReaderUsersByRoomIdAndMessageTs(
+		rid: string,
+		messageTs: Date,
+		excludeUserId: string | undefined,
+		limit: number,
+	): Promise<Array<Pick<IUser, '_id' | 'name' | 'username'>>> {
+		const safeLimit = Math.min(Math.max(Math.trunc(limit) || 1, 1), 100);
+
+		return this.col
+			.aggregate<Pick<IUser, '_id' | 'name' | 'username'>>([
+				...this.readersActiveUsersPipeline(rid, messageTs, excludeUserId),
+				{
+					$sort: {
+						'user.username': 1,
+					},
+				},
+				{
+					$limit: safeLimit,
+				},
+				{
+					$project: {
+						_id: '$user._id',
+						name: '$user.name',
+						username: '$user.username',
+					},
+				},
+			])
+			.toArray();
 	}
 
 	findOneByRoomIdAndUserId<T extends Document = ISubscription, O extends FindOptionsWithProjection<T> = FindOptionsWithProjection<T>>(

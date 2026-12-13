@@ -8,6 +8,7 @@ type RoomDropContext = {
 	customCategoryIds: string[];
 	groupKeys: string[];
 	isFavoritesEnabled: boolean;
+	sourceIsUserRoomCategory?: boolean;
 };
 
 // Same precedence as getRoomCategory, so the group found is the one the room is listed in once it leaves its category.
@@ -29,14 +30,15 @@ export const getRoomDropTarget = (
 	room: DropRoom,
 	sourceGroup: string,
 	targetGroup: string,
-	{ customCategoryIds, groupKeys, isFavoritesEnabled }: RoomDropContext,
+	{ customCategoryIds, groupKeys, isFavoritesEnabled, sourceIsUserRoomCategory = false }: RoomDropContext,
 ): string | null | undefined => {
 	if (targetGroup === sourceGroup || room.t === 'l') {
 		return undefined;
 	}
 
 	// A room listed in a dynamic group can be dropped on the category it already belongs to.
-	if (targetGroup === room.category || (targetGroup === 'Favorites' && room.f)) {
+	// A user room category can hide the room's saved sidebar assignment, so allow dropping back to that assignment.
+	if ((targetGroup === room.category || (targetGroup === 'Favorites' && room.f)) && !sourceIsUserRoomCategory) {
 		return undefined;
 	}
 
@@ -49,7 +51,7 @@ export const getRoomDropTarget = (
 	}
 
 	// Dropping on the room's own system group takes it out of its category.
-	if ((room.category || room.f) && targetGroup === getSystemGroup(room, groupKeys)) {
+	if ((room.category || room.f || sourceIsUserRoomCategory) && targetGroup === getSystemGroup(room, groupKeys)) {
 		return null;
 	}
 

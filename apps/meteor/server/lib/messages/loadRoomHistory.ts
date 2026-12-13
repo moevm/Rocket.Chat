@@ -1,6 +1,6 @@
 import { ClientSafeError } from '@rocket.chat/core-services';
 import type { IMessage, IRoom, MessageTypesValues } from '@rocket.chat/core-typings';
-import { Messages } from '@rocket.chat/models';
+import { Messages, Subscriptions } from '@rocket.chat/models';
 import type { FindOptions } from 'mongodb';
 
 import { settings } from '../../settings/cached';
@@ -17,6 +17,7 @@ export type RoomHistoryCursor = {
 
 export type RoomHistoryResult = {
 	messages: IMessage[];
+	readCounts: Record<IMessage['_id'], number>;
 	cursor: RoomHistoryCursor;
 	firstUnread?: IMessage;
 	unreadNotLoaded?: number;
@@ -85,12 +86,24 @@ export async function loadRoomHistory({
 		previous: oldest && hasOlder && oldest.ts.getTime() >= 0 ? encodeHistoryCursor(oldest.ts) : null,
 	};
 
-	const [messages, unread] = await Promise.all([
+	const countableMessages =
+		userId && room.t !== 'd'
+			? records.filter((message) => message.u?._id === userId && message.t !== 'command')
+			: [];
+	const messagesWithTimestamps = countableMessages.filter((message) => message.ts instanceof Date && !Number.isNaN(message.ts.getTime()));
+
+	const [messages, unread, readCountResults] = await Promise.all([
 		normalizeMessagesForUser(records, userId),
 		computeUnread({ rid, userId, lastSeen, oldest, hiddenMessageTypes, showThreadMessages }),
+		messagesWithTimestamps.length > 0 ? Subscriptions.countReadersByRoomIdAndMessages(rid, messagesWithTimestamps, userId) : [],
 	]);
 
-	return { messages, cursor, ...unread };
+	const readCounts = Object.fromEntries(countableMessages.map(({ _id }) => [_id, 0]));
+	for (const { messageId, readCount } of readCountResults) {
+		readCounts[messageId] = readCount;
+	}
+
+	return { messages, readCounts, cursor, ...unread };
 }
 
 // In-memory `_id` tie-break for equal `ts`: the `{ rid, ts, _updatedAt }` index cannot back a

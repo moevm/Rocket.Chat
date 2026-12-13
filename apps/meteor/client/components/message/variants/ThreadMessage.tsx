@@ -1,5 +1,5 @@
 import { type IThreadMessage, type IThreadMainMessage, isVideoConfMessage } from '@rocket.chat/core-typings';
-import { Message, MessageLeftContainer, MessageContainer } from '@rocket.chat/fuselage';
+import { Box, Message, MessageLeftContainer, MessageContainer } from '@rocket.chat/fuselage';
 import { useToggle } from '@rocket.chat/fuselage-hooks';
 import { MessageAvatar } from '@rocket.chat/ui-avatar';
 import { useUserId, useUserCard } from '@rocket.chat/ui-contexts';
@@ -15,6 +15,8 @@ import MessageContentFallback from '../MessageContentFallback';
 import MessageHeader from '../MessageHeader';
 import MessageToolbarHolder from '../MessageToolbarHolder';
 import StatusIndicators from '../StatusIndicators';
+import { ReadCountBadge } from '../ReadCountBadge';
+import ImportantMessageReadButton from './ImportantMessageReadButton';
 import ThreadMessageContent from './thread/ThreadMessageContent';
 
 export type ThreadMessageProps = {
@@ -50,6 +52,8 @@ const ThreadMessage = ({ message, sequential, unread, showUserAvatar, ignoredUse
 			data-unread={unread}
 			data-sequential={sequential}
 			data-own={message.u._id === uid}
+			data-important={message.isImportant}
+			className={message.isImportant ? 'rcx-message--important' : undefined}
 		>
 			<MessageLeftContainer>
 				{!sequential && message.u.username && showUserAvatar && (
@@ -75,9 +79,17 @@ const ThreadMessage = ({ message, sequential, unread, showUserAvatar, ignoredUse
 				{ignored ? (
 					<IgnoredContent messageId={message._id} onShowMessageIgnored={toggleDisplayIgnoredMessage} />
 				) : (
-					<ErrorBoundary fallback={<MessageContentFallback />} resetKeys={[message]}>
-						<ThreadMessageContent message={message} />
-					</ErrorBoundary>
+					<>
+						<ErrorBoundary fallback={<MessageContentFallback />} resetKeys={[message]}>
+							<ThreadMessageContent message={message} />
+						</ErrorBoundary>
+						{message.isImportant && uid && (
+							<Box display='flex' alignItems='center' gap={8} marginBlockStart={4}>
+								<ReadCountBadge messageId={message._id} roomId={message.rid} senderId={message.u._id} isTemp={message.temp} />
+								<ImportantMessageReadButton message={message} />
+							</Box>
+						)}
+					</>
 				)}
 			</MessageContainer>
 			{!message.private && <MessageToolbarHolder message={message} context={messageContext} />}

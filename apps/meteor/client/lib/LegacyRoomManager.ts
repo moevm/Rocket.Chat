@@ -179,7 +179,7 @@ const openRoom = (typeName: string, record: OpenedRoom) => {
 					const isNew = !Messages.state.find((record) => record._id === msg._id && record.temp !== true);
 
 					// Measure and log message receive delay for messages
-					if (msg.ts) {
+					if (isNew && msg.ts) {
 						const receiveDelay = Date.now() - new Date(msg.ts).getTime();
 
 						// Log warning if delay is significant (>2 seconds)
@@ -256,6 +256,12 @@ const openRoom = (typeName: string, record: OpenedRoom) => {
 						r.rid === record.rid && r.unread === true && r.ts.getTime() < until.getTime() && (r.tmid === undefined || r.tshow === true),
 					({ unread: _, ...r }) => r,
 				);
+			}),
+
+			sdk.stream('notify-room', [`${record.rid}/readCountsChanged`], () => {
+				fireGlobalEvent('read-counts-changed', {
+					rid: record.rid,
+				});
 			}),
 		],
 	);

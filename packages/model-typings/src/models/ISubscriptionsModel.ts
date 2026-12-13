@@ -22,6 +22,21 @@ import type { DocumentWithProjection, FindOptionsWithProjection } from '../types
 export interface ISubscriptionsModel extends IBaseModel<ISubscription> {
 	getBadgeCount(uid: string): Promise<number>;
 
+	countReadersByRoomIdAndMessageTs(rid: string, messageTs: Date, excludeUserId?: string): Promise<number>;
+
+	countReadersByRoomIdAndMessages(
+		rid: string,
+		messages: Array<Pick<IMessage, '_id' | 'ts'>>,
+		excludeUserId?: string,
+	): Promise<Array<{ messageId: IMessage['_id']; readCount: number }>>;
+
+	findReaderUsersByRoomIdAndMessageTs(
+		rid: string,
+		messageTs: Date,
+		excludeUserId: string | undefined,
+		limit: number,
+	): Promise<Array<Pick<IUser, '_id' | 'name' | 'username'>>>;
+
 	findOneByRoomIdAndUserId<T extends Document = ISubscription, O extends FindOptionsWithProjection<T> = FindOptionsWithProjection<T>>(
 		rid: string,
 		uid: string,

@@ -29,6 +29,8 @@ export const useSidebarListDrag = (
 	const { t } = useTranslation();
 	const { data: { isEnterprise = false } = {} } = useIsEnterprise();
 	const { customCategories } = useUserSidebarCategories();
+	const hasUserRoomCategories = groups.some(({ userRoomCategory }) => Boolean(userRoomCategory));
+	const roomDragEnabled = isEnterprise || hasUserRoomCategories;
 	const isFavoritesEnabled = useSetting('Favorite_Rooms', true);
 	const saveCategoryOrder = useSaveCategoryOrder();
 	const moveRoomCategory = useMoveRoomCategory();
@@ -45,15 +47,35 @@ export const useSidebarListDrag = (
 			customCategoryIds: customCategories.map((category) => category._id),
 			groupKeys,
 			isFavoritesEnabled,
+			sourceIsUserRoomCategory: Boolean(groups.find(({ key }) => key === source.group)?.userRoomCategory),
 		});
+	};
+
+	const getUserRoomCategoryTarget = (source: ItemListDragSource, group: string) => {
+		if (source.group === group) {
+			return undefined;
+		}
+
+		const room = findRoom(source.key);
+		if (!room || room.t === 'l') {
+			return undefined;
+		}
+
+		return groups.find(({ key }) => key === group)?.userRoomCategory;
 	};
 
 	const resolveTarget = (source: ItemListDragSource, hover: ItemListDropHover): ItemListDropTarget | undefined => {
 		if (source.kind === 'item') {
-			return getRoomTarget(source, hover.group) === undefined ? undefined : { group: hover.group, position: 'inside' };
+			const sourceIsUserRoomCategory = Boolean(groups.find(({ key }) => key === source.group)?.userRoomCategory);
+			const categoryTarget = isEnterprise || sourceIsUserRoomCategory ? getRoomTarget(source, hover.group) : undefined;
+			const userRoomCategoryTarget = getUserRoomCategoryTarget(source, hover.group);
+			return categoryTarget === undefined && !userRoomCategoryTarget ? undefined : { group: hover.group, position: 'inside' };
 		}
 
 		if (isDynamicGroup(hover.group) || hover.group === source.key) {
+			return undefined;
+		}
+		if (groups.find(({ key }) => key === hover.group)?.userRoomCategory) {
 			return undefined;
 		}
 
@@ -73,14 +95,44 @@ export const useSidebarListDrag = (
 		}
 
 		const room = findRoom(source.key);
-		const categoryTarget = getRoomTarget(source, target.group);
-		if (!room || categoryTarget === undefined) {
+		if (!room) {
 			return;
 		}
+
+		const sourceUserCategoryName = groups.find(({ key }) => key === source.group)?.userRoomCategory?.name;
+		const targetUserCategoryName = getUserRoomCategoryTarget(source, target.group)?.name;
+		if (targetUserCategoryName) {
+			await moveRoomCategory.mutateAsync({
+				room: { rid: room.rid, name: room.fname || room.name, isFavorite: !!room.f, categoryId: room.category },
+				targetUserCategoryName,
+				sourceUserCategoryName,
+			});
+			return;
+		}
+
+		const categoryTarget = getRoomTarget(source, target.group);
+		if (categoryTarget === undefined || (!isEnterprise && !sourceUserCategoryName)) {
+			return;
+		}
+
+		if (!isEnterprise && categoryTarget === null && !room.f && !room.category && sourceUserCategoryName) {
+			await moveRoomCategory.mutateAsync({
+				room: { rid: room.rid, name: room.fname || room.name, isFavorite: false, categoryId: room.category },
+				removeUserCategoryName: sourceUserCategoryName,
+			});
+			return;
+		}
+
+		const preserveTargetAssignment = Boolean(
+			sourceUserCategoryName &&
+			((room.category && categoryTarget === room.category) || (room.f && categoryTarget === 'favorites')),
+		);
 
 		await moveRoomCategory.mutateAsync({
 			room: { rid: room.rid, name: room.fname || room.name, isFavorite: !!room.f, categoryId: room.category },
 			target: categoryTarget ?? undefined,
+			sourceUserCategoryName,
+			preserveTargetAssignment,
 		});
 	};
 
@@ -106,8 +158,11 @@ export const useSidebarListDrag = (
 	};
 
 	return useItemListDrag({
-		disabled: !isEnterprise,
-		canDrag: (source) => (source.kind === 'item' ? findRoom(source.key)?.t !== 'l' : canReorder && !isDynamicGroup(source.key)),
+		disabled: !roomDragEnabled,
+		canDrag: (source) =>
+			source.kind === 'item'
+				? roomDragEnabled && findRoom(source.key)?.t !== 'l'
+				: isEnterprise && canReorder && !isDynamicGroup(source.key) && !groups.find((group) => group.key === source.key)?.userRoomCategory,
 		resolveTarget,
 		onDrop,
 		canMove: (source) => source.kind === 'group',
